@@ -1,153 +1,119 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import axios from "axios";
 import {
-  ChevronLeft,
-  ChevronRight,
   ShoppingCart,
   Heart,
   BarChart3,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
-// Mahsulotlar ma'lumotlar bazasi massivi
-const productsData = [
-  {
-    id: 1,
-    category: "Шведские стенки",
-    title: "Шведская стенка Р-19 (Цвет: Белый)",
-    price: "14 980 ₽",
-    oldPrice: null,
-    img: "/products/product-1.png",
-    isAction: false,
-  },
-  {
-    id: 2,
-    category: "Шведские стенки",
-    title: "Шведская стенка Р-3 (Цвет: Антик Серебро)",
-    price: "7 990 ₽",
-    oldPrice: "11 320 ₽",
-    img: "/products/product-2.png",
-    isAction: true,
-  },
-  {
-    id: 3,
-    category: "Шведские стенки",
-    title: "Шведская стенка Р-4 (Цвет: Светофор)",
-    price: "10 990 ₽",
-    oldPrice: "14 990 ₽",
-    img: "/products/product-3.png",
-    isAction: false,
-  },
-  {
-    id: 4,
-    category: "Шведские стенки",
-    title: "Шведская стенка Р-19 (Цвет: Антик серебро)",
-    price: "14 980 ₽",
-    oldPrice: null,
-    img: "/products/product-4.png",
-    isAction: false,
-  },
-  {
-    id: 5,
-    category: "Уличные спортивные комплексы",
-    title: "УСК Богатырь Romana, качели гнездо Romana",
-    price: "27 590 ₽",
-    oldPrice: null,
-    img: "/products/product-5.png",
-    isAction: false,
-  },
-  {
-    id: 6,
-    category: "Уличные спортивные комплексы",
-    title: 'Спортивный детский комплекс "Юниор-Плюс"...',
-    price: "15 990 ₽",
-    oldPrice: "18 500 ₽",
-    img: "/products/product-6.png",
-    isAction: false,
-  },
-  {
-    id: 7,
-    category: "Уличные спортивные комплексы",
-    title: "Детский уличный спортивный комплекс «Юниор» (с сеткой)...",
-    price: "19 490 ₽",
-    oldPrice: "23 800 ₽",
-    img: "/products/product-7.png",
-    isAction: false,
-  },
-  {
-    id: 8,
-    category: "Уличные спортивные комплексы",
-    title: "Уличный спортивный турник Романа",
-    price: "22 990 ₽",
-    oldPrice: null,
-    img: "/products/product-8.png",
-    isAction: false,
-  },
-  {
-    id: 9,
-    category: "Тяжелая атлетика",
-    title: "Гантель разборная стальная (гриф + блины) 15 кг",
-    price: "1 920 ₽",
-    oldPrice: null,
-    img: "/products/product-9.png",
-    isAction: false,
-  },
-  {
-    id: 10,
-    category: "Тяжелая атлетика",
-    title: "Гантель разборная (гриф + блины) 24,1 кг",
-    price: "4 260 ₽",
-    oldPrice: "6 200 ₽",
-    img: "/products/product-10.png",
-    isAction: false,
-  },
-  {
-    id: 11,
-    category: "Тяжелая атлетика",
-    title: "Гантель разборная (гриф + блины) 26,6 кг",
-    price: "4 260 ₽",
-    oldPrice: "5 500 ₽",
-    img: "/products/product-11.png",
-    isAction: false,
-  },
-  {
-    id: 12,
-    category: "Тяжелая атлетика",
-    title: "Гиря «Горилла» 16,0 кг",
-    price: "5 990 ₽",
-    oldPrice: null,
-    img: "/products/product-12.png",
-    isAction: false,
-  },
-];
+type Product = {
+  id: string;
+  title: string;
+  image: string;
+  price: string;
+  createdAt: string;
+};
+
+const FAVORITES_KEY = "favoriteProductIds";
+const CART_KEY = "cartProductIds";
+
+function updateLocalStorageIds(key: string, id: string) {
+  if (typeof window === "undefined") return;
+  const stored = window.localStorage.getItem(key);
+  const ids = stored ? (JSON.parse(stored) as string[]) : [];
+  if (!ids.includes(id)) {
+    ids.push(id);
+    window.localStorage.setItem(key, JSON.stringify(ids));
+  }
+}
+
+function dispatchStorageUpdate() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event("cartFavoritesUpdated"));
+}
 
 export default function Home() {
-  const categories = [
-    "Шведские стенки",
-    "Уличные спортивные комплексы",
-    "Тяжелая атлетика",
+  const [productsData, setProductsData] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const rowRefs = [
+    useRef<HTMLDivElement | null>(null),
+    useRef<HTMLDivElement | null>(null),
+    useRef<HTMLDivElement | null>(null),
   ];
 
-  // Har bir kategoriya slayderi uchun referenslar hooki (типизировано)
-  const scrollRefs: Record<string, React.RefObject<HTMLDivElement | null>> = {
-    "Шведские стенки": useRef<HTMLDivElement | null>(null),
-    "Уличные спортивные комплексы": useRef<HTMLDivElement | null>(null),
-    "Тяжелая атлетика": useRef<HTMLDivElement | null>(null),
+  useEffect(() => {
+    const source = axios.CancelToken.source();
+
+    const loadProducts = async () => {
+      try {
+        const response = await axios.get<
+          Array<{
+            id: string;
+            title: string;
+            price: string;
+            image: string;
+            createdAt: string;
+          }>
+        >(
+          "https://6a3242a17bc5e1c61266cb52.mockapi.io/api/vi/products/products",
+          {
+            cancelToken: source.token,
+          },
+        );
+
+        setProductsData(
+          response.data.map((item) => ({
+            id: item.id,
+            title: item.title,
+            image: item.image,
+            price: item.price,
+            createdAt: item.createdAt,
+          })),
+        );
+      } catch (err) {
+        if (!axios.isCancel(err)) {
+          console.error(err);
+          setError("Не удалось загрузить продукты.");
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadProducts();
+
+    return () => {
+      source.cancel("Component unmounted");
+    };
+  }, []);
+
+  const handleFavorite = (id: string) => {
+    updateLocalStorageIds(FAVORITES_KEY, id);
+    dispatchStorageUpdate();
   };
 
-  // Slayderni o'ngga/chapga jildirish funksiyasi (типизировано)
-  const handleScroll = (category: string, direction: "left" | "right") => {
-    const container = scrollRefs[category]?.current;
+  const handleAddCart = (id: string) => {
+    updateLocalStorageIds(CART_KEY, id);
+    dispatchStorageUpdate();
+  };
+
+  const handleScroll = (row: number, direction: "left" | "right") => {
+    const container = rowRefs[row]?.current;
     if (container) {
-      const scrollAmount = direction === "left" ? -300 : 300;
+      const scrollAmount = direction === "left" ? -320 : 320;
       container.scrollBy({ left: scrollAmount, behavior: "smooth" });
     }
   };
 
+  const rowSize = Math.ceil(productsData.length / 3);
+
   return (
     <>
-      {" "}
-      {/* <--- BIRINCHI XATO SHU YERDA EDI, FRAGMENT BILAN O'RAB QO'YDIK */}
       {/* 1-SECTION: BANNERLAR */}
       <section className="max-w-7xl mx-auto px-4 py-6 bg-[#f7fafc]">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -166,7 +132,7 @@ export default function Home() {
                 насекомое.
               </p>
               <p className="text-sm text-gray-600 font-medium leading-relaxed mb-8 md:hidden">
-                Удобный конструктор для создания стенки по вашим желаниям!
+                Удобный constructor для создания стенки по вашим желаниям!
               </p>
               <button className="px-6 py-3.5 bg-gradient-to-r from-orange-500 to-yellow-500 hover:from-orange-600 hover:to-yellow-600 text-white font-bold rounded-xl shadow-md transition-all transform active:scale-95 text-sm cursor-pointer">
                 Перейти в ...
@@ -230,101 +196,127 @@ export default function Home() {
           </div>
         </div>
       </section>
+
       {/* 2-SECTION: MAHSULOTLAR (PRODUCT SHOWCASE) */}
-      <section className="max-w-7xl mx-auto px-4 py-8  flex flex-col gap-12">
-        {categories.map((category) => {
-          const filteredProducts = productsData.filter(
-            (p) => p.category === category,
-          );
+      <section className="py-10">
+        <div className="max-w-7xl mx-auto px-4 space-y-12">
+          {loading ? (
+            <div className="w-full py-20 text-center text-gray-500">
+              Загрузка продуктов...
+            </div>
+          ) : error ? (
+            <div className="w-full py-20 text-center text-red-600">{error}</div>
+          ) : productsData.length === 0 ? (
+            <div className="w-full py-20 text-center text-gray-500">
+              Продукты не найдены.
+            </div>
+          ) : (
+            [0, 1, 2].map((row) => {
+              const rowProducts = productsData.slice(
+                row * rowSize,
+                (row + 1) * rowSize,
+              );
 
-          return (
-            <div key={category} className="relative group">
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-xl md:text-2xl font-extrabold text-[#2d3748] tracking-tight">
-                  {category}
-                </h2>
-                <div className="hidden md:flex items-center gap-2">
-                  <button
-                    onClick={() => handleScroll(category, "left")}
-                    className="w-8 h-8 rounded-full border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-500 shadow-sm cursor-pointer transition"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <button
-                    onClick={() => handleScroll(category, "right")}
-                    className="w-8 h-8 rounded-full border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-500 shadow-sm cursor-pointer transition"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
+              return (
+                /* SHU YERGA group/row QO'SHILDI – endi tugmalar lentaga hover bo'lganda chiqadi */
+                <div key={row} className="relative group/row">
+                  {/* Chapga scroll tugmasi */}
+                  <div className="absolute -left-5 top-1/2 z-10 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 transition-opacity">
+                    <button
+                      onClick={() => handleScroll(row, "left")}
+                      className="w-11 h-11 rounded-full border border-gray-100 bg-white shadow-md text-orange-500 hover:text-orange-600 flex items-center justify-center cursor-pointer transition-all"
+                    >
+                      <ChevronLeft className="w-6 h-6" />
+                    </button>
+                  </div>
 
-              <div
-                ref={scrollRefs[category]}
-                className="flex gap-4 overflow-x-auto md:overflow-x-hidden scrollbar-none pb-4 snap-x snap-mandatory"
-                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
-              >
-                {filteredProducts.map((product) => (
+                  {/* O'ngga scroll tugmasi */}
+                  <div className="absolute -right-5 top-1/2 z-10 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 transition-opacity">
+                    <button
+                      onClick={() => handleScroll(row, "right")}
+                      className="w-11 h-11 rounded-full border border-gray-100 bg-white shadow-md text-orange-500 hover:text-orange-600 flex items-center justify-center cursor-pointer transition-all"
+                    >
+                      <ChevronRight className="w-6 h-6" />
+                    </button>
+                  </div>
+
+                  {/* Mahsulotlar lenti */}
                   <div
-                    key={product.id}
-                    className="min-w-60 max-w-70 md:min-w-67.5 bg-white rounded-2xl border border-gray-100 p-4 flex flex-col justify-between shadow-sm hover:shadow-md transition-all relative snap-start shrink-0 group/card"
+                    ref={rowRefs[row]}
+                    className="flex gap-5 overflow-x-auto py-4 px-2 scrollbar-none snap-x snap-mandatory"
+                    style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
                   >
-                    <div className="absolute top-3 right-3 hidden md:flex md:flex-col gap-2 opacity-0 group-hover/card:opacity-100 transition-opacity z-10">
-                      <button className="p-1.5 bg-white border border-gray-200 rounded-full text-gray-400 hover:text-blue-600 shadow-sm cursor-pointer">
-                        <BarChart3 className="w-4 h-4" />
-                      </button>
-                      <button className="p-1.5 bg-white border border-gray-200 rounded-full text-gray-400 hover:text-red-500 shadow-sm cursor-pointer">
-                        <Heart className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="w-full h-44 flex items-center justify-center overflow-hidden mb-4 rounded-xl bg-white mix-blend-multiply">
-                      <img
-                        src={product.img}
-                        alt={product.title}
-                        className="max-h-full max-w-full object-contain transform group-hover/card:scale-105 transition-transform duration-300"
-                      />
-                    </div>
-
-                    <div className="flex-1 flex flex-col justify-between">
-                      <h3 className="text-xs md:text-sm text-blue-900 font-medium hover:text-orange-500 transition-colors line-clamp-2 leading-tight min-h-9 mb-3 cursor-pointer">
-                        {product.title}
-                      </h3>
-
-                      <div className="flex items-center justify-between mt-auto pt-2">
-                        <div className="flex flex-col">
-                          {product.oldPrice && (
-                            <span className="text-[10px] md:text-xs text-gray-400 line-through font-medium leading-none mb-0.5">
-                              {product.oldPrice}
-                            </span>
-                          )}
-                          <span
-                            className={`text-base md:text-lg font-extrabold ${product.isAction ? "text-orange-600" : "text-gray-900"}`}
+                    {rowProducts.map((product) => (
+                      <div
+                        key={product.id}
+                        className="group min-w-[260px] max-w-[260px] md:min-w-[280px] md:max-w-[280px] bg-white rounded-2xl p-5 flex flex-col justify-between shadow-[0_4px_20px_rgba(0,0,0,0.02)] hover:shadow-[0_10px_30px_rgba(0,0,0,0.08)] transition-all duration-300 relative snap-start shrink-0"
+                      >
+                        {/* Ustiga kelganda chiqadigan Yurak va Solishtirish tugmalari */}
+                        <div className="absolute top-4 right-4 flex flex-row gap-2 opacity-0 group-hover:opacity-100 transition-all duration-300 z-10">
+                          <button
+                            onClick={() => handleAddCart(product.id)}
+                            className="w-10 h-10 bg-white border border-gray-100 rounded-xl text-gray-400 hover:text-blue-600 shadow-sm flex items-center justify-center cursor-pointer transition-colors"
+                            aria-label="Добавить в корзину"
                           >
-                            {product.price}
-                          </span>
+                            <ShoppingCart className="w-5 h-5 text-blue-600/90" />
+                          </button>
+                          <button
+                            onClick={() => handleFavorite(product.id)}
+                            className="w-10 h-10 bg-white border border-gray-100 rounded-xl text-gray-400 hover:text-red-500 shadow-sm flex items-center justify-center cursor-pointer transition-colors"
+                            aria-label="Добавить в избранное"
+                          >
+                            <Heart className="w-5 h-5 text-red-500/80" />
+                          </button>
                         </div>
 
-                        <button
-                          className={`w-9 h-9 md:w-10 md:h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer shadow-sm
-                            ${
-                              product.isAction
-                                ? "bg-orange-600 text-white hover:bg-orange-700"
-                                : "bg-orange-50 text-orange-600 border border-orange-100 hover:bg-orange-600 hover:text-white"
-                            }`}
-                        >
-                          <ShoppingCart className="w-4 h-4 md:w-5 md:h-5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                        {/* Mahsulot rasmi konteyneri */}
+                        <div className="w-full h-64 overflow-hidden mb-4 rounded-xl bg-gray-100">
+                          <img
+                            src={product.image}
+                            alt={product.title}
+                            className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+                          />
+                        </div>
 
-              <div className="md:hidden absolute top-1/2 right-0 w-4 h-24 bg-linear-to-l from-gray-100/50 to-transparent pointer-events-none transform -translate-y-1/2" />
-            </div>
-          );
-        })}
+                        {/* Ma'lumotlar qismi */}
+                        <div className="flex-1 flex flex-col justify-between">
+                          {/* Mahsulot nomi */}
+                          <h3 className="text-[15px] text-[#2b5cb3] font-medium hover:text-[#e25a28] transition-colors line-clamp-2 leading-snug min-h-[44px] mb-4 cursor-pointer">
+                            {product.title}
+                          </h3>
+
+                          {/* Narx va Savat tugmasi */}
+                          <div className="flex items-center justify-between pt-2 mt-auto">
+                            <div className="flex flex-col">
+                              <span className="text-xs text-gray-400 font-normal mb-0.5">
+                                {new Date(product.createdAt).toLocaleDateString(
+                                  "ru-RU",
+                                )}
+                              </span>
+                              <span className="text-[20px] font-bold text-[#2d323b] whitespace-nowrap">
+                                {Number(product.price).toLocaleString("ru-RU")}{" "}
+                                ₽
+                              </span>
+                            </div>
+
+                            {/* Savatcha tugmasi */}
+                            <button
+                              onClick={() => handleAddCart(product.id)}
+                              className="w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-300 cursor-pointer bg-white border border-gray-100 text-[#e25a28] hover:bg-[#e25a28] hover:text-white shadow-sm hover:shadow-md"
+                              aria-label="Добавить в корзину"
+                            >
+                              <ShoppingCart className="w-5 h-5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </section>
     </>
   );
